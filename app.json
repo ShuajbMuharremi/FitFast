@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "FitFast",
+    "slug": "fitfast",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#f5f6f2"
+      }
+    }
+  }
+}
