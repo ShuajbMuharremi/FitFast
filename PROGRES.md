@@ -19,15 +19,21 @@
 - U shtua formulari që ruan një stërvitje të re në `workout_checkins`.
 - U shtua migration-i `supabase/migrations/20261111_create_workout_checkins.sql`. Ai krijon tabelën, aktivizon RLS, dhe lejon aplikacionit anon vetëm `INSERT`; nuk jep leje leximi, ndryshimi ose fshirjeje për tabelën.
 - Migration-i u ekzekutua në projektin Supabase më 11.11.2026. U verifikuan kolonat dhe politika e shtimit për rolet `anon` dhe `authenticated`.
-- **Për t'u verifikuar:** ruaj një rresht nga Expo Go dhe konfirmo që shfaqet në Supabase Table Editor; rreshti ende nuk është krijuar.
+- **Për t'u verifikuar:** ruaj një rresht nga Expo Go dhe konfirmo që shfaqet në Supabase Table Editor.
+- Prova e drejtpërdrejtë e insert-it me çelësin publik ktheu `permission denied for table workout_checkins` (42501). Tabela ekziston, por roli i aplikacionit nuk ka `INSERT`. Hapi tjetër është të ekzekutohet `supabase/migrations/20261118_grant_workout_checkins_insert.sql` në SQL Editor, pastaj të provohet formulari nga telefoni.
 
 ### M3 — Ekrani kryesor (sfidë)
 
-- Pjesërisht: ekrani kryesor i lexon dhe shfaq programet reale. Përzgjedhja e qëllimit dhe rrjedha e plotë e katër ekraneve nga `HARTA.md` nuk janë implementuar.
+- Ekrani i hyrjes tregon tre qëllimet e `HARTA.md`: Kërcim vertikal, Shpejtësi, Rikuperim.
+- Numri i programeve te çdo qëllim vjen nga `workout_programs`. Kërcimi vertikal përfshin fokusin `Vertical jump` dhe `Explosiveness`, shpejtësia `Speed`, rikuperimi `Recovery`.
+- Zgjedhja hap ekranin e programit me rreshtat realë (titull, përshkrim, nivel, kohëzgjatje).
+- Ekrani i progresit ruan një check-in për programin e zgjedhur. Ekrani i rikuperimit liston vetëm programet `Recovery`.
+- **Për t'u verifikuar në telefon:** katër ekranet me të dhëna reale, plus një screenshot.
 
 ### Check-off dhe dorëzimi
 
 - J5 kërkon gjithashtu një rresht të krijuar nga telefoni që shihet në Supabase, screenshot nga telefoni dhe linkun e GitHub-it.
+- Repo: https://github.com/ShuajbMuharremi/FitFast
 - Check-off-i në klasë mbetet për t'u bërë nga anëtari i ekipit; nuk shënohet si i kryer këtu.
 
 ## Nisja

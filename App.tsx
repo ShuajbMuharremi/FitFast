@@ -3,75 +3,117 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import { createClient } from '@supabase/supabase-js';
 
-type Program = Record<string, unknown> & { id?: string | number };
+type Screen = 'home' | 'workout' | 'progress' | 'recovery';
+
+type Program = {
+  id: number;
+  title: string;
+  focus: string;
+  duration_minutes: number;
+  level: string;
+  description: string;
+  sort_order: number;
+};
+
+type Goal = {
+  id: string;
+  title: string;
+  blurb: string;
+  matches: string[];
+};
+
+const GOALS: Goal[] = [
+  { id: 'jump', title: 'Kërcim vertikal', blurb: 'Plyometrikë, ulje dhe fuqi shpërthyese.', matches: ['Vertical jump', 'Explosiveness'] },
+  { id: 'speed', title: 'Shpejtësi', blurb: 'Nisje e shpejtë dhe ndryshim drejtimi.', matches: ['Speed'] },
+  { id: 'recovery', title: 'Rikuperim', blurb: 'Mobilitet dhe kujdes për nyjet.', matches: ['Recovery'] },
+];
+
+const FOCUS_LABEL: Record<string, string> = {
+  'Vertical jump': 'Kërcim vertikal',
+  Speed: 'Shpejtësi',
+  Recovery: 'Rikuperim',
+  Explosiveness: 'Shpërthyeshmëri',
+};
+
+const LEVEL_LABEL: Record<string, string> = {
+  Beginner: 'Fillestar',
+  Intermediate: 'Mesatar',
+  Advanced: 'I avancuar',
+};
+
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 const supabase = url && key ? createClient(url, key) : null;
 
-function valueFor(row: Program, keys: string[]) {
-  for (const key of keys) {
-    const value = row[key];
-    if (typeof value === 'string' && value.trim()) return value.trim();
-    if (typeof value === 'number') return String(value);
-  }
-  return undefined;
-}
-const labelFor = (key: string) => key.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-const stringValue = (value: unknown) => {
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) return value.map(String).join(', ');
-  return undefined;
-};
-
-function ProgramCard({ program, index }: { program: Program; index: number }) {
-  const title = valueFor(program, ['name', 'title', 'program_name', 'program', 'goal', 'objective']) ?? 'Programi ' + String(index + 1).padStart(2, '0');
-  const description = valueFor(program, ['description', 'details', 'summary', 'overview', 'short_description']);
-  const skip = new Set(['id', 'created_at', 'updated_at', 'name', 'title', 'program_name', 'program', 'goal', 'objective', 'description', 'details', 'summary', 'overview', 'short_description']);
-  const details = Object.entries(program)
-    .filter(([key, value]) => !skip.has(key) && value !== null && value !== undefined)
-    .map(([key, value]) => ({ label: labelFor(key), value: stringValue(value) }))
-    .filter((item): item is { label: string; value: string } => Boolean(item.value));
-  return <View style={styles.card}>
-    <View style={styles.cardTop}><Text style={styles.cardNumber}>{String(index + 1).padStart(2, '0')}</Text><Text style={styles.arrow}>↗</Text></View>
-    <Text style={styles.cardTitle}>{title}</Text>
-    {description ? <Text style={styles.description}>{description}</Text> : null}
-    {details.length > 0 ? <View style={styles.details}>{details.map((item) =>
-      <View style={styles.detail} key={item.label}><Text style={styles.detailLabel}>{item.label}</Text><Text style={styles.detailValue}>{item.value}</Text></View>)}</View> : null}
-  </View>;
-}
+const focusLabel = (focus: string) => FOCUS_LABEL[focus] ?? focus;
+const levelLabel = (level: string) => LEVEL_LABEL[level] ?? level;
 
 export default function App() {
+  const [screen, setScreen] = useState<Screen>('home');
+  const [goalId, setGoalId] = useState(GOALS[0].id);
   const [programs, setPrograms] = useState<Program[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [showEntryForm, setShowEntryForm] = useState(false);
   const [activityName, setActivityName] = useState('');
-  const [focus, setFocus] = useState('Kërcim vertikal');
   const [minutes, setMinutes] = useState('20');
   const [savingEntry, setSavingEntry] = useState(false);
   const [entryError, setEntryError] = useState('');
   const [entryMessage, setEntryMessage] = useState('');
+
+  const goal = GOALS.find((item) => item.id === goalId) ?? GOALS[0];
+  const matching = programs.filter((program) => goal.matches.includes(program.focus));
+  const recoveryPrograms = programs.filter((program) => program.focus === 'Recovery');
+  const selected = programs.find((program) => program.id === selectedId) ?? matching[0] ?? null;
+
   const load = useCallback(async (refresh = false) => {
-    if (refresh) setRefreshing(true); else setLoading(true);
+    if (refresh) setRefreshing(true);
+    else setLoading(true);
     setError('');
     try {
       if (!supabase) throw new Error('Plotëso URL dhe publishable key në skedarin .env.');
-      const { data, error } = await supabase.from('workout_programs').select('*');
-      if (error) throw error;
-      setPrograms(data ?? []);
+      const { data, error: queryError } = await supabase.from('workout_programs').select('*').order('sort_order', { ascending: true });
+      if (queryError) throw queryError;
+      setPrograms((data ?? []) as Program[]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Ndodhi një gabim i papritur.');
-    } finally { setLoading(false); setRefreshing(false); }
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
+
   useEffect(() => { void load(); }, [load]);
+
+  const chooseGoal = (nextGoal: Goal) => {
+    setGoalId(nextGoal.id);
+    setEntryError('');
+    setEntryMessage('');
+    const first = programs.find((program) => nextGoal.matches.includes(program.focus));
+    if (first) {
+      setSelectedId(first.id);
+      setActivityName(first.title);
+      setMinutes(String(first.duration_minutes));
+    }
+    setScreen(nextGoal.id === 'recovery' ? 'recovery' : 'workout');
+  };
+
+  const openProgram = (program: Program) => {
+    setSelectedId(program.id);
+    setActivityName(program.title);
+    setMinutes(String(program.duration_minutes));
+    setEntryError('');
+    setEntryMessage('');
+    setScreen('progress');
+  };
 
   const saveWorkout = async () => {
     const cleanName = activityName.trim();
-    const cleanFocus = focus.trim();
+    const cleanFocus = focusLabel(selected?.focus ?? goal.title);
     const duration = Number(minutes);
     if (cleanName.length < 2 || cleanName.length > 80 || cleanFocus.length < 2 || cleanFocus.length > 50 || !Number.isInteger(duration) || duration < 1 || duration > 240) {
-      setEntryError('Plotëso emrin dhe fokusin. Kohëzgjatja duhet të jetë 1–240 minuta.');
+      setEntryError('Plotëso emrin. Kohëzgjatja duhet të jetë 1–240 minuta.');
       setEntryMessage('');
       return;
     }
@@ -90,14 +132,10 @@ export default function App() {
       });
       if (insertError) throw insertError;
       setEntryMessage('U ruajt në Supabase. Kontrollo tabelën workout_checkins.');
-      setActivityName('');
-      setFocus('Kërcim vertikal');
-      setMinutes('20');
-      setShowEntryForm(false);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Ndodhi një gabim i papritur.';
       setEntryError(message.includes('row-level security') || message.includes('permission denied')
-        ? 'Supabase bllokoi ruajtjen. Apliko migration-in e workout_checkins në projektin Supabase.'
+        ? 'Supabase bllokoi ruajtjen. Ekzekuto migration-in e workout_checkins në SQL Editor.'
         : 'Nuk u ruajt: ' + message);
     } finally {
       setSavingEntry(false);
@@ -105,77 +143,223 @@ export default function App() {
   };
 
   return <SafeAreaView style={styles.safe}>
-    <StatusBar barStyle="dark-content" backgroundColor="#f5f6f2" />
+    <StatusBar barStyle="dark-content" />
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor="#a6f36b" />}>
-      <View style={styles.topline}><Text style={styles.wordmark}>FIT<Text style={styles.accent}>FAST</Text></Text><Text style={styles.status}>●  GATI PËR LËVIZJE</Text></View>
-      <View style={styles.hero}>
-        <Text style={styles.kicker}>STËRVITU ME QËLLIM</Text>
-        <Text style={styles.headline}>Lëviz më shpejt. <Text style={styles.accent}>Ndihu</Text> më fort.</Text>
-        <Text style={styles.subhead}>Programe për performancë, shpejtësi dhe rikuperim.</Text>
-        <View style={styles.heroFoot}><Text style={styles.heroLabel}>PROGRAMET E TUA</Text><Text style={styles.count}>{String(programs.length).padStart(2, '0')}</Text></View>
+      <View style={styles.topline}>
+        <Text style={styles.wordmark}>FIT<Text style={styles.accent}>FAST</Text></Text>
+        <Text style={styles.status}>●  GATI PËR LËVIZJE</Text>
       </View>
-      <View style={styles.section}><View><Text style={styles.kickerDark}>ZGJIDH RRUGËN TËNDE</Text><Text style={styles.sectionTitle}>Programet</Text></View><Text style={styles.total}>{programs.length} NË TOTAL</Text></View>
-      <Pressable style={styles.addEntryButton} onPress={() => { setShowEntryForm(!showEntryForm); setEntryError(''); setEntryMessage(''); }}>
-        <Text style={styles.addEntryButtonText}>{showEntryForm ? 'Mbyll formularin' : '+ Regjistro stërvitje'}</Text>
-      </Pressable>
-      {showEntryForm ? <View style={styles.entryForm}>
-        <Text style={styles.entryTitle}>Regjistro një stërvitje</Text>
-        <Text style={styles.inputLabel}>EMRI I STËRVITJES</Text>
-        <TextInput style={styles.input} value={activityName} onChangeText={setActivityName} placeholder="p.sh. Kërcime me kuti" maxLength={80} accessibilityLabel="Emri i stërvitjes" />
-        <Text style={styles.inputLabel}>FOKUSI</Text>
-        <TextInput style={styles.input} value={focus} onChangeText={setFocus} placeholder="p.sh. Shpejtësia" maxLength={50} accessibilityLabel="Fokusi i stërvitjes" />
-        <Text style={styles.inputLabel}>KOHËZGJATJA (MINUTA)</Text>
-        <TextInput style={styles.input} value={minutes} onChangeText={setMinutes} placeholder="20" keyboardType="number-pad" maxLength={3} accessibilityLabel="Kohëzgjatja në minuta" />
-        {entryError ? <Text style={styles.entryError}>{entryError}</Text> : null}
-        <Pressable style={[styles.saveEntryButton, savingEntry && styles.saveEntryDisabled]} disabled={savingEntry} onPress={() => void saveWorkout()}>
-          <Text style={styles.saveEntryButtonText}>{savingEntry ? 'Po ruhet…' : 'Ruaje në Supabase'}</Text>
-        </Pressable>
-      </View> : null}
-      {entryMessage ? <View style={styles.entrySuccess}><Text style={styles.entrySuccessText}>{entryMessage}</Text></View> : null}
-      {loading ? <View style={styles.state}><ActivityIndicator color="#739e4c"/><Text style={styles.stateText}>Po ngarkohen programet…</Text></View> :
-        error ? <View style={styles.state}><Text style={styles.stateTitle}>Nuk u lidhëm dot</Text><Text style={styles.stateText}>{error}</Text><Pressable style={styles.retry} onPress={() => void load()}><Text style={styles.retryText}>Provo përsëri ↗</Text></Pressable></View> :
-        programs.length === 0 ? <View style={styles.state}><Text style={styles.stateTitle}>Ende pa programe</Text><Text style={styles.stateText}>Programet do të shfaqen këtu sapo të shtohen.</Text></View> :
-        <View style={styles.list}>{programs.map((program, index) => <ProgramCard key={String(program.id ?? index)} program={program} index={index}/>)}</View>}
+
+      {screen === 'home' ? <Home goal={goal} goals={GOALS} programs={programs} onChoose={chooseGoal} /> : null}
+      {screen === 'workout' ? <Workout goal={goal} programs={matching} loading={loading} error={error} onRetry={() => void load()} onOpen={openProgram} /> : null}
+      {screen === 'progress' ? <Progress
+        program={selected}
+        activityName={activityName}
+        minutes={minutes}
+        saving={savingEntry}
+        error={entryError}
+        message={entryMessage}
+        onChangeName={setActivityName}
+        onChangeMinutes={setMinutes}
+        onSave={() => void saveWorkout()}
+      /> : null}
+      {screen === 'recovery' ? <Recovery programs={recoveryPrograms} loading={loading} error={error} onRetry={() => void load()} onOpen={openProgram} /> : null}
+
       <View style={styles.footer}><Text style={styles.footerMark}>F.</Text><Text style={styles.footerText}>NDËRTO FUQINË. MBRO LËVIZJEN.</Text></View>
     </ScrollView>
+    <View style={styles.nav}>
+      <NavButton label="Hyrja" active={screen === 'home'} onPress={() => setScreen('home')} />
+      <NavButton label="Programi" active={screen === 'workout'} onPress={() => setScreen('workout')} />
+      <NavButton label="Progresi" active={screen === 'progress'} onPress={() => setScreen('progress')} />
+      <NavButton label="Rikuperimi" active={screen === 'recovery'} onPress={() => setScreen('recovery')} />
+    </View>
   </SafeAreaView>;
 }
 
+function Home({ goal, goals, programs, onChoose }: { goal: Goal; goals: Goal[]; programs: Program[]; onChoose: (goal: Goal) => void }) {
+  return <View>
+    <View style={styles.hero}>
+      <Text style={styles.kicker}>EKRANI I HYRJES</Text>
+      <Text style={styles.headline}>Zgjidh qëllimin. <Text style={styles.accent}>Ndihu</Text> më fort.</Text>
+      <Text style={styles.subhead}>Programet vijnë nga Supabase. Zgjedhja filtron të dhënat reale.</Text>
+      <View style={styles.heroFoot}>
+        <Text style={styles.heroLabel}>QËLLIMI AKTIV</Text>
+        <Text style={styles.count}>{goal.title}</Text>
+      </View>
+    </View>
+    <View style={styles.section}>
+      <View><Text style={styles.kickerDark}>ZGJIDH RRUGËN TËNDE</Text><Text style={styles.sectionTitle}>Qëllimi</Text></View>
+      <Text style={styles.total}>{programs.length} PROGRAME</Text>
+    </View>
+    <View style={styles.list}>
+      {goals.map((item) => {
+        const count = programs.filter((program) => item.matches.includes(program.focus)).length;
+        const active = item.id === goal.id;
+        return <Pressable key={item.id} style={[styles.card, active && styles.cardActive]} onPress={() => onChoose(item)}>
+          <View style={styles.cardTop}>
+            <Text style={styles.cardNumber}>{String(count).padStart(2, '0')} PROGRAME</Text>
+            <Text style={styles.arrow}>↗</Text>
+          </View>
+          <Text style={styles.cardTitle}>{item.title}</Text>
+          <Text style={styles.description}>{item.blurb}</Text>
+        </Pressable>;
+      })}
+    </View>
+  </View>;
+}
+
+function Workout({ goal, programs, loading, error, onRetry, onOpen }: { goal: Goal; programs: Program[]; loading: boolean; error: string; onRetry: () => void; onOpen: (program: Program) => void }) {
+  return <View>
+    <View style={styles.hero}>
+      <Text style={styles.kicker}>EKRANI I PROGRAMIT</Text>
+      <Text style={styles.headline}>{goal.title}</Text>
+      <Text style={styles.subhead}>{goal.blurb} Teknika vjen nga përshkrimi i programit në Supabase.</Text>
+    </View>
+    <View style={styles.section}>
+      <View><Text style={styles.kickerDark}>USHTRIMET</Text><Text style={styles.sectionTitle}>Programet</Text></View>
+      <Text style={styles.total}>{programs.length} NË TOTAL</Text>
+    </View>
+    <ProgramList programs={programs} loading={loading} error={error} empty="Nuk ka programe për këtë qëllim." onRetry={onRetry} onOpen={onOpen} />
+  </View>;
+}
+
+function Recovery({ programs, loading, error, onRetry, onOpen }: { programs: Program[]; loading: boolean; error: string; onRetry: () => void; onOpen: (program: Program) => void }) {
+  return <View>
+    <View style={styles.hero}>
+      <Text style={styles.kicker}>EKRANI I RIKUPERIMIT</Text>
+      <Text style={styles.headline}>Mobilitet dhe <Text style={styles.accent}>kujdes</Text> për nyjet.</Text>
+      <Text style={styles.subhead}>Rutinat e rikuperimit lexohen nga programet me fokus Recovery.</Text>
+    </View>
+    <View style={styles.section}>
+      <View><Text style={styles.kickerDark}>RUTINA</Text><Text style={styles.sectionTitle}>Rikuperimi</Text></View>
+      <Text style={styles.total}>{programs.length} NË TOTAL</Text>
+    </View>
+    <ProgramList programs={programs} loading={loading} error={error} empty="Ende pa rutinë rikuperimi." onRetry={onRetry} onOpen={onOpen} />
+  </View>;
+}
+
+function Progress({ program, activityName, minutes, saving, error, message, onChangeName, onChangeMinutes, onSave }: {
+  program: Program | null;
+  activityName: string;
+  minutes: string;
+  saving: boolean;
+  error: string;
+  message: string;
+  onChangeName: (value: string) => void;
+  onChangeMinutes: (value: string) => void;
+  onSave: () => void;
+}) {
+  return <View>
+    <View style={styles.hero}>
+      <Text style={styles.kicker}>NDJEKJA E PROGRESIT</Text>
+      <Text style={styles.headline}>{program ? program.title : 'Regjistro një stërvitje'}</Text>
+      <Text style={styles.subhead}>Ruaj një check-in nga telefoni. Rreshti shfaqet te workout_checkins.</Text>
+    </View>
+    {program ? <View style={styles.metrics}>
+      <Metric label="Fokusi" value={focusLabel(program.focus)} />
+      <Metric label="Niveli" value={levelLabel(program.level)} />
+      <Metric label="Kohëzgjatja" value={program.duration_minutes + ' min'} />
+    </View> : null}
+    <View style={styles.entryForm}>
+      <Text style={styles.entryTitle}>Regjistro një stërvitje</Text>
+      <Text style={styles.inputLabel}>EMRI I STËRVITJES</Text>
+      <TextInput style={styles.input} value={activityName} onChangeText={onChangeName} placeholder="p.sh. Jump Starter" maxLength={80} accessibilityLabel="Emri i stërvitjes" />
+      <Text style={styles.inputLabel}>KOHËZGJATJA (MINUTA)</Text>
+      <TextInput style={styles.input} value={minutes} onChangeText={onChangeMinutes} placeholder="20" keyboardType="number-pad" maxLength={3} accessibilityLabel="Kohëzgjatja në minuta" />
+      {error ? <Text style={styles.entryError}>{error}</Text> : null}
+      <Pressable style={[styles.saveEntryButton, saving && styles.saveEntryDisabled]} disabled={saving} onPress={onSave}>
+        <Text style={styles.saveEntryButtonText}>{saving ? 'Po ruhet…' : 'Ruaje në Supabase'}</Text>
+      </Pressable>
+    </View>
+    {message ? <View style={styles.entrySuccess}><Text style={styles.entrySuccessText}>{message}</Text></View> : null}
+  </View>;
+}
+
+function ProgramList({ programs, loading, error, empty, onRetry, onOpen }: { programs: Program[]; loading: boolean; error: string; empty: string; onRetry: () => void; onOpen: (program: Program) => void }) {
+  if (loading) return <View style={styles.state}><ActivityIndicator color="#739e4c" /><Text style={styles.stateText}>Po ngarkohen programet…</Text></View>;
+  if (error) return <View style={styles.state}><Text style={styles.stateTitle}>Nuk u lidhëm dot</Text><Text style={styles.stateText}>{error}</Text><Pressable style={styles.retry} onPress={onRetry}><Text style={styles.retryText}>Provo përsëri ↗</Text></Pressable></View>;
+  if (programs.length === 0) return <View style={styles.state}><Text style={styles.stateTitle}>Ende bosh</Text><Text style={styles.stateText}>{empty}</Text></View>;
+  return <View style={styles.list}>{programs.map((program, index) => <ProgramCard key={program.id} program={program} index={index} onPress={() => onOpen(program)} />)}</View>;
+}
+
+function ProgramCard({ program, index, onPress }: { program: Program; index: number; onPress: () => void }) {
+  return <Pressable style={styles.card} onPress={onPress}>
+    <View style={styles.cardTop}><Text style={styles.cardNumber}>{String(index + 1).padStart(2, '0')}</Text><Text style={styles.arrow}>↗</Text></View>
+    <Text style={styles.cardTitle}>{program.title}</Text>
+    <Text style={styles.description}>{program.description}</Text>
+    <View style={styles.details}>
+      <Detail label="Fokusi" value={focusLabel(program.focus)} />
+      <Detail label="Niveli" value={levelLabel(program.level)} />
+      <Detail label="Kohëzgjatja" value={program.duration_minutes + ' min'} />
+    </View>
+  </Pressable>;
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return <View style={styles.detail}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value}</Text></View>;
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return <View style={styles.metric}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.metricValue}>{value}</Text></View>;
+}
+
+function NavButton({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return <Pressable style={styles.navButton} onPress={onPress}><Text style={[styles.navText, active && styles.navTextActive]}>{label}</Text></Pressable>;
+}
+
 const styles = StyleSheet.create({
-  safe:{flex:1,backgroundColor:'#f5f6f2'}, content:{padding:22,paddingBottom:36},
-  topline:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:30},
-  wordmark:{fontSize:18,fontWeight:'900',color:'#171914',letterSpacing:-.8}, accent:{color:'#9ee768'},
-  status:{fontSize:9,fontWeight:'800',letterSpacing:.8,color:'#7b8076'},
-  hero:{backgroundColor:'#191c17',borderRadius:24,padding:24,paddingTop:27},
-  kicker:{fontSize:9,fontWeight:'800',letterSpacing:2,color:'#a6f36b',marginBottom:16},
-  headline:{color:'#f7f8f4',fontSize:38,fontWeight:'800',letterSpacing:-1.8,lineHeight:41},
-  subhead:{color:'#a7aca2',fontSize:13,lineHeight:20,marginTop:15},
-  heroFoot:{borderTopWidth:1,borderTopColor:'#383c35',marginTop:24,paddingTop:14,flexDirection:'row',justifyContent:'space-between'},
-  heroLabel:{color:'#8f9589',fontSize:9,fontWeight:'800',letterSpacing:1.2},count:{color:'#a6f36b',fontSize:17,fontWeight:'800'},
-  section:{marginTop:30,marginBottom:15,flexDirection:'row',justifyContent:'space-between',alignItems:'flex-end'},
-  kickerDark:{fontSize:9,fontWeight:'800',letterSpacing:1.4,color:'#8b9285',marginBottom:5},
-  sectionTitle:{fontSize:24,fontWeight:'800',color:'#1b1e18'},total:{fontSize:9,fontWeight:'700',color:'#92978f'},
-  list:{gap:11},card:{backgroundColor:'#fff',borderRadius:18,padding:17,borderWidth:1,borderColor:'#e9ebe5'},
-  cardTop:{flexDirection:'row',justifyContent:'space-between',marginBottom:11},cardNumber:{color:'#94a18b',fontSize:11,fontWeight:'800'},
-  arrow:{color:'#8d9488',fontSize:15},cardTitle:{color:'#1d201a',fontSize:19,lineHeight:24,fontWeight:'800'},
-  description:{color:'#73796f',fontSize:12,lineHeight:18,marginTop:7},
-  details:{borderTopWidth:1,borderTopColor:'#edf0e9',marginTop:14,paddingTop:10,gap:9},
-  detail:{flexDirection:'row',justifyContent:'space-between',gap:12},detailLabel:{color:'#93998e',fontSize:10,fontWeight:'700',flex:1},
-  detailValue:{color:'#43493e',fontSize:10,fontWeight:'700',flex:2,textAlign:'right'},
-  state:{backgroundColor:'#fff',borderRadius:18,padding:22,minHeight:125,justifyContent:'center',alignItems:'center',gap:10},
-  stateTitle:{fontSize:17,fontWeight:'800',color:'#1d201a'},stateText:{fontSize:12,lineHeight:18,color:'#7f857a',textAlign:'center'},
-  retry:{backgroundColor:'#20231d',borderRadius:8,paddingHorizontal:13,paddingVertical:9},retryText:{fontSize:11,fontWeight:'800',color:'#a6f36b'},
-  addEntryButton:{backgroundColor:'#e7f4dc',borderRadius:12,paddingHorizontal:15,paddingVertical:13,alignItems:'center',marginBottom:13},
-  addEntryButtonText:{fontSize:12,fontWeight:'800',color:'#355629'},
-  entryForm:{backgroundColor:'#fff',borderRadius:18,padding:17,borderWidth:1,borderColor:'#e9ebe5',gap:9,marginBottom:13},
-  entryTitle:{fontSize:17,fontWeight:'800',color:'#1d201a',marginBottom:4},
-  inputLabel:{fontSize:9,fontWeight:'800',letterSpacing:1,color:'#7f857a',marginTop:3},
-  input:{backgroundColor:'#f7f8f4',borderWidth:1,borderColor:'#e5e8df',borderRadius:9,paddingHorizontal:12,paddingVertical:10,fontSize:13,color:'#1d201a'},
-  entryError:{fontSize:11,lineHeight:16,color:'#b43838'},
-  saveEntryButton:{backgroundColor:'#20231d',borderRadius:10,paddingHorizontal:14,paddingVertical:12,alignItems:'center',marginTop:3},
-  saveEntryDisabled:{opacity:.55},saveEntryButtonText:{fontSize:12,fontWeight:'800',color:'#a6f36b'},
-  entrySuccess:{backgroundColor:'#e7f4dc',borderRadius:12,padding:13,marginBottom:13},
-  entrySuccessText:{fontSize:11,fontWeight:'700',lineHeight:16,color:'#355629',textAlign:'center'},
-  footer:{flexDirection:'row',alignItems:'center',gap:10,marginTop:30,paddingTop:16,borderTopWidth:1,borderTopColor:'#e1e4dc'},
-  footerMark:{fontSize:18,fontWeight:'900',color:'#779f51'},footerText:{fontSize:9,fontWeight:'800',letterSpacing:1,color:'#92978f'},
+  safe: { flex: 1, backgroundColor: '#f5f6f2' },
+  content: { padding: 22, paddingBottom: 28 },
+  topline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 30 },
+  wordmark: { fontSize: 18, fontWeight: '900', color: '#171914', letterSpacing: -0.8 },
+  accent: { color: '#9ee768' },
+  status: { fontSize: 9, fontWeight: '800', letterSpacing: 0.8, color: '#7b8076' },
+  hero: { backgroundColor: '#191c17', borderRadius: 24, padding: 24, paddingTop: 27 },
+  kicker: { fontSize: 9, fontWeight: '800', letterSpacing: 2, color: '#a6f36b', marginBottom: 16 },
+  headline: { color: '#f7f8f4', fontSize: 34, fontWeight: '800', letterSpacing: -1.4, lineHeight: 38 },
+  subhead: { color: '#a7aca2', fontSize: 13, lineHeight: 20, marginTop: 15 },
+  heroFoot: { borderTopWidth: 1, borderTopColor: '#383c35', marginTop: 24, paddingTop: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
+  heroLabel: { color: '#8f9589', fontSize: 9, fontWeight: '800', letterSpacing: 1.2 },
+  count: { color: '#a6f36b', fontSize: 14, fontWeight: '800', flexShrink: 1, textAlign: 'right' },
+  section: { marginTop: 30, marginBottom: 15, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
+  kickerDark: { fontSize: 9, fontWeight: '800', letterSpacing: 1.4, color: '#8b9285', marginBottom: 5 },
+  sectionTitle: { fontSize: 24, fontWeight: '800', color: '#1b1e18' },
+  total: { fontSize: 9, fontWeight: '700', color: '#92978f' },
+  list: { gap: 11 },
+  card: { backgroundColor: '#fff', borderRadius: 18, padding: 17, borderWidth: 1, borderColor: '#e9ebe5' },
+  cardActive: { borderColor: '#9ee768', backgroundColor: '#f7fbf2' },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 11 },
+  cardNumber: { color: '#94a18b', fontSize: 11, fontWeight: '800' },
+  arrow: { color: '#8d9488', fontSize: 15 },
+  cardTitle: { color: '#1d201a', fontSize: 19, lineHeight: 24, fontWeight: '800' },
+  description: { color: '#73796f', fontSize: 12, lineHeight: 18, marginTop: 7 },
+  details: { borderTopWidth: 1, borderTopColor: '#edf0e9', marginTop: 14, paddingTop: 10, gap: 9 },
+  detail: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  detailLabel: { color: '#93998e', fontSize: 10, fontWeight: '700', flex: 1 },
+  detailValue: { color: '#43493e', fontSize: 10, fontWeight: '700', flex: 2, textAlign: 'right' },
+  metrics: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  metric: { flex: 1, backgroundColor: '#fff', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#e9ebe5' },
+  metricValue: { color: '#1d201a', fontSize: 12, fontWeight: '800', marginTop: 6 },
+  state: { backgroundColor: '#fff', borderRadius: 18, padding: 22, minHeight: 125, justifyContent: 'center', alignItems: 'center', gap: 10 },
+  stateTitle: { fontSize: 17, fontWeight: '800', color: '#1d201a' },
+  stateText: { fontSize: 12, lineHeight: 18, color: '#7f857a', textAlign: 'center' },
+  retry: { backgroundColor: '#20231d', borderRadius: 8, paddingHorizontal: 13, paddingVertical: 9 },
+  retryText: { fontSize: 11, fontWeight: '800', color: '#a6f36b' },
+  entryForm: { backgroundColor: '#fff', borderRadius: 18, padding: 17, borderWidth: 1, borderColor: '#e9ebe5', gap: 9, marginTop: 14 },
+  entryTitle: { fontSize: 17, fontWeight: '800', color: '#1d201a', marginBottom: 4 },
+  inputLabel: { fontSize: 9, fontWeight: '800', letterSpacing: 1, color: '#7f857a', marginTop: 3 },
+  input: { backgroundColor: '#f7f8f4', borderWidth: 1, borderColor: '#e5e8df', borderRadius: 9, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13, color: '#1d201a' },
+  entryError: { fontSize: 11, lineHeight: 16, color: '#b43838' },
+  saveEntryButton: { backgroundColor: '#20231d', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, alignItems: 'center', marginTop: 3 },
+  saveEntryDisabled: { opacity: 0.55 },
+  saveEntryButtonText: { fontSize: 12, fontWeight: '800', color: '#a6f36b' },
+  entrySuccess: { backgroundColor: '#e7f4dc', borderRadius: 12, padding: 13, marginTop: 13 },
+  entrySuccessText: { fontSize: 11, fontWeight: '700', lineHeight: 16, color: '#355629', textAlign: 'center' },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 30, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#e1e4dc' },
+  footerMark: { fontSize: 18, fontWeight: '900', color: '#779f51' },
+  footerText: { fontSize: 9, fontWeight: '800', letterSpacing: 1, color: '#92978f' },
+  nav: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#e1e4dc', backgroundColor: '#fff', paddingHorizontal: 8, paddingVertical: 8 },
+  navButton: { flex: 1, alignItems: 'center', paddingVertical: 8 },
+  navText: { fontSize: 10, fontWeight: '700', color: '#8b9285' },
+  navTextActive: { color: '#355629' },
 });
