@@ -19,8 +19,8 @@
 - U shtua formulari që ruan një stërvitje të re në `workout_checkins`.
 - U shtua migration-i `supabase/migrations/20261111_create_workout_checkins.sql`. Ai krijon tabelën, aktivizon RLS, dhe lejon aplikacionit anon vetëm `INSERT`; nuk jep leje leximi, ndryshimi ose fshirjeje për tabelën.
 - Migration-i u ekzekutua në projektin Supabase më 11.11.2026. U verifikuan kolonat dhe politika e shtimit për rolet `anon` dhe `authenticated`.
-- **Për t'u verifikuar:** ruaj një rresht nga Expo Go dhe konfirmo që shfaqet në Supabase Table Editor.
-- Prova e drejtpërdrejtë e insert-it me çelësin publik ktheu `permission denied for table workout_checkins` (42501). Tabela ekziston, por roli i aplikacionit nuk ka `INSERT`. Hapi tjetër është të ekzekutohet `supabase/migrations/20261118_grant_workout_checkins_insert.sql` në SQL Editor, pastaj të provohet formulari nga telefoni.
+- Formulari është gati për provë në Expo Go; ruajtja nga telefoni dhe verifikimi i rreshtit të krijuar nga telefoni mbeten për t'u demonstruar.
+- Prova e parë e insert-it me çelësin publik ktheu permission denied for table workout_checkins (42501). Më 16.12.2026 u aplikua supabase/migrations/20261118_grant_workout_checkins_insert.sql në SQL Editor. Query verifikimi tregoi: anon INSERT=true, SELECT=false, UPDATE=false, DELETE=false, leja USAGE e sequence=true, dhe politika e insert-it ekziston. Ruajtja nga telefoni mbetet për t'u demonstruar.
 
 ### M3 — Ekrani kryesor (sfidë)
 
@@ -41,7 +41,7 @@
 1. Kopjo .env.example si .env dhe vendos URL-në dhe publishable key të projektit Supabase.
 2. Ekzekuto npm install.
 3. Ekzekuto npm start dhe hape aplikacionin në Expo Go ose emulator.
-4. Në një projekt të ri, ekzekuto migration-in `supabase/migrations/20261111_create_workout_checkins.sql` në SQL Editor të Supabase; në projektin FitFast kjo është kryer. Pastaj provo formularin nga telefoni.
+4. Në një projekt të ri, ekzekuto të dy migration-et e supabase/migrations/ në rend kronologjik. Në projektin FitFast, migration-i i tabelës dhe migration-i i lejes së insert-it janë aplikuar. Pastaj provo formularin nga telefoni.
 
 Sigurohu që politikat RLS të lejojnë SELECT në workout_programs për rolin e aplikacionit. Mos përdor service-role key në aplikacionin mobil.
 
@@ -54,7 +54,6 @@ Sigurohu që politikat RLS të lejojnë SELECT në workout_programs për rolin e
 
 ### Hapat e mbetur
 
-1. Apliko migration-in `supabase/migrations/20261118_grant_workout_checkins_insert.sql` në SQL Editor. Ai jep vetëm lejen `INSERT` për rolet publike të aplikacionit; `SELECT`, `UPDATE` dhe `DELETE` mbeten të bllokuara.
-2. Hape app-in në Expo Go, shko te `Progresi`, ruaj një check-in dhe konfirmo mesazhin e suksesit.
-3. Në Supabase, rifresko `workout_checkins` dhe verifiko rreshtin e ri. Bëj screenshot në telefon ku shihet app-i pas ruajtjes; ruaje veçmas për dorëzim.
-4. Bëj check-off-in në klasë duke treguar rreshtin e krijuar nga telefoni dhe duke shpjeguar një kolonë, p.sh. `minutes`.
+1. Hape app-in në Expo Go, shko te Progresi, ruaj një check-in dhe konfirmo mesazhin e suksesit.
+2. Rifresko workout_checkins në Supabase dhe konfirmo rreshtin e ri. Bëj screenshot në telefon ku shihet app-i pas ruajtjes; ruaje veçmas për dorëzim.
+3. Bëj check-off-in në klasë duke treguar rreshtin e krijuar nga telefoni dhe duke shpjeguar kolonën minutes.
