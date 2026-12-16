@@ -1,6 +1,6 @@
 import 'react-native-url-polyfill/auto';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import { createClient } from '@supabase/supabase-js';
 
 type Screen = 'home' | 'workout' | 'progress' | 'recovery';
@@ -168,10 +168,10 @@ export default function App() {
       <View style={styles.footer}><Text style={styles.footerMark}>F.</Text><Text style={styles.footerText}>NDËRTO FUQINË. MBRO LËVIZJEN.</Text></View>
     </ScrollView>
     <View style={styles.nav}>
-      <NavButton label="Hyrja" active={screen === 'home'} onPress={() => setScreen('home')} />
-      <NavButton label="Programi" active={screen === 'workout'} onPress={() => setScreen('workout')} />
+      <NavButton label="Ballina" active={screen === 'home'} onPress={() => setScreen('home')} />
+      <NavButton label="Ushtrimet" active={screen === 'workout'} onPress={() => setScreen('workout')} />
       <NavButton label="Progresi" active={screen === 'progress'} onPress={() => setScreen('progress')} />
-      <NavButton label="Rikuperimi" active={screen === 'recovery'} onPress={() => setScreen('recovery')} />
+      <NavButton label="Rikuperim" active={screen === 'recovery'} onPress={() => setScreen('recovery')} />
     </View>
   </SafeAreaView>;
 }
@@ -304,24 +304,27 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 function NavButton({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return <Pressable style={styles.navButton} onPress={onPress}><Text style={[styles.navText, active && styles.navTextActive]}>{label}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} style={styles.navButton} onPress={onPress}>
+    <View style={[styles.navDot, active && styles.navDotActive]} />
+    <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.navText, active && styles.navTextActive]}>{label}</Text>
+  </Pressable>;
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#f5f6f2' },
-  content: { padding: 22, paddingBottom: 28 },
-  topline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 30 },
+  content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 18 },
+  topline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 },
   wordmark: { fontSize: 18, fontWeight: '900', color: '#171914', letterSpacing: -0.8 },
   accent: { color: '#9ee768' },
   status: { fontSize: 9, fontWeight: '800', letterSpacing: 0.8, color: '#7b8076' },
-  hero: { backgroundColor: '#191c17', borderRadius: 24, padding: 24, paddingTop: 27 },
-  kicker: { fontSize: 9, fontWeight: '800', letterSpacing: 2, color: '#a6f36b', marginBottom: 16 },
-  headline: { color: '#f7f8f4', fontSize: 34, fontWeight: '800', letterSpacing: -1.4, lineHeight: 38 },
+  hero: { backgroundColor: '#191c17', borderRadius: 22, padding: 22, paddingTop: 24 },
+  kicker: { fontSize: 9, fontWeight: '800', letterSpacing: 1.7, color: '#a6f36b', marginBottom: 14 },
+  headline: { color: '#f7f8f4', fontSize: 31, fontWeight: '800', letterSpacing: -1.1, lineHeight: 36 },
   subhead: { color: '#a7aca2', fontSize: 13, lineHeight: 20, marginTop: 15 },
   heroFoot: { borderTopWidth: 1, borderTopColor: '#383c35', marginTop: 24, paddingTop: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   heroLabel: { color: '#8f9589', fontSize: 9, fontWeight: '800', letterSpacing: 1.2 },
   count: { color: '#a6f36b', fontSize: 14, fontWeight: '800', flexShrink: 1, textAlign: 'right' },
-  section: { marginTop: 30, marginBottom: 15, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
+  section: { marginTop: 24, marginBottom: 13, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   kickerDark: { fontSize: 9, fontWeight: '800', letterSpacing: 1.4, color: '#8b9285', marginBottom: 5 },
   sectionTitle: { fontSize: 24, fontWeight: '800', color: '#1b1e18' },
   total: { fontSize: 9, fontWeight: '700', color: '#92978f' },
@@ -358,8 +361,10 @@ const styles = StyleSheet.create({
   footer: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 30, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#e1e4dc' },
   footerMark: { fontSize: 18, fontWeight: '900', color: '#779f51' },
   footerText: { fontSize: 9, fontWeight: '800', letterSpacing: 1, color: '#92978f' },
-  nav: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#e1e4dc', backgroundColor: '#fff', paddingHorizontal: 8, paddingVertical: 8 },
-  navButton: { flex: 1, alignItems: 'center', paddingVertical: 8 },
-  navText: { fontSize: 10, fontWeight: '700', color: '#8b9285' },
+  nav: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#e1e4dc', backgroundColor: '#fff', paddingHorizontal: 5, paddingTop: 8, paddingBottom: Platform.OS === 'android' ? 14 : 8 },
+  navButton: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 5 },
+  navDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: 'transparent' },
+  navDotActive: { width: 16, backgroundColor: '#8ac65a' },
+  navText: { fontSize: 9, fontWeight: '700', letterSpacing: -0.2, color: '#8b9285' },
   navTextActive: { color: '#355629' },
 });
