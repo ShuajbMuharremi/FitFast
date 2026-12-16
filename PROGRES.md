@@ -44,3 +44,17 @@
 4. Në një projekt të ri, ekzekuto migration-in `supabase/migrations/20261111_create_workout_checkins.sql` në SQL Editor të Supabase; në projektin FitFast kjo është kryer. Pastaj provo formularin nga telefoni.
 
 Sigurohu që politikat RLS të lejojnë SELECT në workout_programs për rolin e aplikacionit. Mos përdor service-role key në aplikacionin mobil.
+
+### Gjendja e verifikuar më 16.12.2026
+
+- `workout_programs` u kontrollua në Supabase Table Editor: ka 4 programe (`Jump Starter`, `First Step`, `Knee Care`, `Power Builder`).
+- `workout_checkins` ka 1 rresht në tabelë (`Kërcime me kuti/Box Jumps`, `Kërcim vertikal`, 20 minuta). Ende nuk është provuar se ky rresht u krijua nga telefoni; krijo një rresht të ri nga Expo Go për provën e J5.
+- `node_modules/.bin/tsc.cmd --noEmit` përfundoi pa gabime pas rregullit të `StatusBar`-it; VS Code Problems u shfaq bosh.
+- Kodi i J5 u shty në GitHub. Commit-et përfshijnë ekranet nga `HARTA.md` dhe etiketat shqip të navigimit.
+
+### Hapat e mbetur
+
+1. Apliko migration-in `supabase/migrations/20261118_grant_workout_checkins_insert.sql` në SQL Editor. Ai jep vetëm lejen `INSERT` për rolet publike të aplikacionit; `SELECT`, `UPDATE` dhe `DELETE` mbeten të bllokuara.
+2. Hape app-in në Expo Go, shko te `Progresi`, ruaj një check-in dhe konfirmo mesazhin e suksesit.
+3. Në Supabase, rifresko `workout_checkins` dhe verifiko rreshtin e ri. Bëj screenshot në telefon ku shihet app-i pas ruajtjes; ruaje veçmas për dorëzim.
+4. Bëj check-off-in në klasë duke treguar rreshtin e krijuar nga telefoni dhe duke shpjeguar një kolonë, p.sh. `minutes`.
