@@ -21,9 +21,9 @@ The MVP includes basic explosiveness programs, exercise guidance, and mobility r
 
 - The app uses Expo, React Native, and TypeScript. Keep the existing Albanian interface language.
 - `public.workout_programs` contains the program catalogue. Its current columns are `id`, `title`, `focus`, `duration_minutes`, `level`, `description`, and `sort_order`.
-- `public.workout_checkins` is the phone-created workout record table defined in `supabase/migrations/20261111_create_workout_checkins.sql`.
+- public.workout_checkins stores phone-created records; J6 adds a nullable user_id owner through supabase/migrations/20261216_j6_user_owned_workout_checkins.sql. Legacy J5 rows remain unowned and hidden from app accounts.
 - Keep Supabase URL and publishable key in the local `.env` file. Never commit `.env` or use a service-role key in the mobile app.
-- Keep row-level security enabled. The check-in migration grants the public app role insert access only; do not add public read, update, or delete policies without a clear need.
+- Keep row-level security enabled. Require Supabase Auth for workout check-ins. Grant authenticated users SELECT and INSERT only where auth.uid() = user_id; keep anon, cross-user reads, UPDATE, and DELETE blocked.
 
 ## Working guidelines
 

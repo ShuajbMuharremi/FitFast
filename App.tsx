@@ -1,9 +1,11 @@
 import 'react-native-url-polyfill/auto';
-import { useCallback, useEffect, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
-import { createClient } from '@supabase/supabase-js';
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { ActivityIndicator, AppState, Platform, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { createClient, type Session } from '@supabase/supabase-js';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import AuthScreen, { type AuthMode } from './components/AuthScreen';
 
 type Screen = 'home' | 'workout' | 'progress' | 'recovery';
 type NavIconName = ComponentProps<typeof Ionicons>['name'];
@@ -18,6 +20,13 @@ type Program = {
   sort_order: number;
 };
 
+type WorkoutCheckin = {
+  id: number;
+  activity_name: string;
+  focus: string;
+  minutes: number;
+  created_at: string;
+};
 type Goal = {
   id: string;
   title: string;
@@ -46,7 +55,7 @@ const LEVEL_LABEL: Record<string, string> = {
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-const supabase = url && key ? createClient(url, key) : null;
+const supabase = url && key ? createClient(url, key, { auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false } }) : null;
 
 const focusLabel = (focus: string) => FOCUS_LABEL[focus] ?? focus;
 const levelLabel = (level: string) => LEVEL_LABEL[level] ?? level;
@@ -68,6 +77,16 @@ function AppContent() {
   const [savingEntry, setSavingEntry] = useState(false);
   const [entryError, setEntryError] = useState('');
   const [entryMessage, setEntryMessage] = useState('');
+  const [session, setSession] = useState<Session | null>(null);
+  const [authLoading, setAuthLoading] = useState(Boolean(supabase));
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
+  const [checkins, setCheckins] = useState<WorkoutCheckin[]>([]);
+  const [checkinsOwnerId, setCheckinsOwnerId] = useState<string | null>(null);
+  const [checkinsLoading, setCheckinsLoading] = useState(false);
+  const [checkinsError, setCheckinsError] = useState('');
+  const checkinsRequest = useRef(0);
 
   const goal = GOALS.find((item) => item.id === goalId) ?? GOALS[0];
   const matching = programs.filter((program) => goal.matches.includes(program.focus));
@@ -92,6 +111,126 @@ function AppContent() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
+    }
+    let mounted = true;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!mounted) return;
+      setSession(nextSession);
+      setAuthLoading(false);
+      if (nextSession) {
+        setAuthError('');
+        setAuthMessage('');
+      }
+    });
+    void supabase.auth.getSession().then(({ data, error: sessionError }) => {
+      if (!mounted) return;
+      if (sessionError) setAuthError(sessionError.message);
+      setSession(data.session);
+      setAuthLoading(false);
+    }).catch((cause: unknown) => {
+      if (mounted) {
+        setAuthError(cause instanceof Error ? cause.message : 'Nuk u lexua sesioni.');
+        setAuthLoading(false);
+      }
+    });
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !supabase) return;
+    if (AppState.currentState === 'active') void supabase.auth.startAutoRefresh();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void supabase.auth.startAutoRefresh();
+      else supabase.auth.stopAutoRefresh();
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const loadCheckins = useCallback(async (userId: string) => {
+    const requestId = ++checkinsRequest.current;
+    setCheckins([]);
+    setCheckinsOwnerId(userId);
+    setCheckinsLoading(true);
+    setCheckinsError('');
+    try {
+      if (!supabase) throw new Error('Supabase nuk është konfiguruar.');
+      const { data, error: queryError } = await supabase
+        .from('workout_checkins')
+        .select('id, activity_name, focus, minutes, created_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(20);
+      if (queryError) throw queryError;
+      if (requestId === checkinsRequest.current) setCheckins((data ?? []) as WorkoutCheckin[]);
+    } catch (cause) {
+      if (requestId === checkinsRequest.current) {
+        setCheckins([]);
+        setCheckinsError(cause instanceof Error ? cause.message : 'Check-in-et nuk u ngarkuan.');
+      }
+    } finally {
+      if (requestId === checkinsRequest.current) setCheckinsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (session) {
+      void loadCheckins(session.user.id);
+      return;
+    }
+    checkinsRequest.current += 1;
+    setCheckins([]);
+    setCheckinsOwnerId(null);
+    setCheckinsLoading(false);
+    setCheckinsError('');
+    setScreen('home');
+  }, [session?.user.id, loadCheckins]);
+
+  const submitAuth = async (email: string, password: string, mode: AuthMode) => {
+    if (!supabase) return;
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) {
+      setAuthError('Shkruaj email-in dhe fjalëkalimin.');
+      setAuthMessage('');
+      return;
+    }
+    setAuthBusy(true);
+    setAuthError('');
+    setAuthMessage('');
+    try {
+      if (mode === 'sign-up') {
+        const { data, error: signUpError } = await supabase.auth.signUp({ email: normalizedEmail, password });
+        if (signUpError) throw signUpError;
+        if (!data.session) setAuthMessage('Kontrollo email-in për konfirmimin, pastaj hyr në llogari.');
+      } else {
+        const { error: signInError } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
+        if (signInError) throw signInError;
+      }
+    } catch (cause) {
+      setAuthError(cause instanceof Error ? cause.message : 'Hyrja dështoi. Provo përsëri.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const signOut = async () => {
+    if (!supabase || !session) return;
+    checkinsRequest.current += 1;
+    setCheckins([]);
+    setCheckinsOwnerId(null);
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) {
+      setEntryError(signOutError.message);
+      void loadCheckins(session.user.id);
+    }
+  };
 
   const chooseGoal = (nextGoal: Goal) => {
     setGoalId(nextGoal.id);
@@ -128,6 +267,10 @@ function AppContent() {
       setEntryError('Plotëso URL dhe publishable key në skedarin .env.');
       return;
     }
+    if (!session) {
+      setEntryError('Hyr në llogarinë tënde para se të ruash check-in.');
+      return;
+    }
     setSavingEntry(true);
     setEntryError('');
     setEntryMessage('');
@@ -136,13 +279,15 @@ function AppContent() {
         activity_name: cleanName,
         focus: cleanFocus,
         minutes: duration,
+        user_id: session.user.id,
       });
       if (insertError) throw insertError;
-      setEntryMessage('U ruajt në Supabase. Kontrollo tabelën workout_checkins.');
+      await loadCheckins(session.user.id);
+      setEntryMessage('U ruajt në llogarinë tënde në Supabase.');
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Ndodhi një gabim i papritur.';
       setEntryError(message.includes('row-level security') || message.includes('permission denied')
-        ? 'Supabase bllokoi ruajtjen. Ekzekuto migration-in e workout_checkins në SQL Editor.'
+        ? 'Supabase bllokoi ruajtjen. Kontrollo migration-in J6 dhe lejet RLS.'
         : 'Nuk u ruajt: ' + message);
     } finally {
       setSavingEntry(false);
@@ -153,33 +298,56 @@ function AppContent() {
     <StatusBar barStyle="dark-content" />
     <View style={styles.topline}>
       <Text style={styles.wordmark}>FIT<Text style={styles.accent}>FAST</Text></Text>
-      <Text style={styles.status}>●  GATI PËR LËVIZJE</Text>
+      {session ? <View style={styles.accountActions}>
+        <Text style={styles.accountEmail} numberOfLines={1} ellipsizeMode="middle">{session.user.email ?? 'LLOGARIA AKTIVE'}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Dil nga llogaria" onPress={() => void signOut()}>
+          <Text style={styles.signOutText}>Dil</Text>
+        </Pressable>
+      </View> : <Text style={styles.status}>● GATI PËR LËVIZJE</Text>}
     </View>
-    <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor="#a6f36b" />}>
-      {screen === 'home' ? <Home goal={goal} goals={GOALS} programs={programs} onChoose={chooseGoal} /> : null}
-      {screen === 'workout' ? <Workout goal={goal} programs={matching} loading={loading} error={error} onRetry={() => void load()} onOpen={openProgram} /> : null}
-      {screen === 'progress' ? <Progress
-        program={selected}
-        activityName={activityName}
-        minutes={minutes}
-        saving={savingEntry}
-        error={entryError}
-        message={entryMessage}
-        onChangeName={setActivityName}
-        onChangeMinutes={setMinutes}
-        onSave={() => void saveWorkout()}
-      /> : null}
-      {screen === 'recovery' ? <Recovery programs={recoveryPrograms} loading={loading} error={error} onRetry={() => void load()} onOpen={openProgram} /> : null}
+    {authLoading ? <View style={styles.authLoading}>
+      <ActivityIndicator color="#739e4c" />
+      <Text style={styles.stateText}>Po kontrollohet llogaria…</Text>
+    </View> : !session ? <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <AuthScreen
+        configured={Boolean(supabase)}
+        busy={authBusy}
+        error={authError}
+        message={authMessage}
+        onSubmit={(email, password, mode) => void submitAuth(email, password, mode)}
+        onClearFeedback={() => { setAuthError(''); setAuthMessage(''); }}
+      />
       <View style={styles.footer}><Text style={styles.footerMark}>F.</Text><Text style={styles.footerText}>NDËRTO FUQINË. MBRO LËVIZJEN.</Text></View>
-    </ScrollView>
-    <SafeAreaView style={styles.navSafe} edges={['bottom']}>
-      <View style={styles.nav}>
-        <NavButton label="Ballina" icon="home-outline" activeIcon="home" active={screen === 'home'} onPress={() => setScreen('home')} />
-        <NavButton label="Ushtrimet" icon="barbell-outline" activeIcon="barbell" active={screen === 'workout'} onPress={() => setScreen('workout')} />
-        <NavButton label="Progresi" icon="stats-chart-outline" activeIcon="stats-chart" active={screen === 'progress'} onPress={() => setScreen('progress')} />
-        <NavButton label="Rikuperim" icon="heart-outline" activeIcon="heart" active={screen === 'recovery'} onPress={() => setScreen('recovery')} />
-      </View>
-    </SafeAreaView>
+    </ScrollView> : <>
+      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor="#a6f36b" />}>
+        {screen === 'home' ? <Home goal={goal} goals={GOALS} programs={programs} onChoose={chooseGoal} /> : null}
+        {screen === 'workout' ? <Workout goal={goal} programs={matching} loading={loading} error={error} onRetry={() => void load()} onOpen={openProgram} /> : null}
+        {screen === 'progress' ? <Progress
+          program={selected}
+          activityName={activityName}
+          minutes={minutes}
+          saving={savingEntry}
+          error={entryError}
+          message={entryMessage}
+          checkins={checkinsOwnerId === session.user.id ? checkins : []}
+          checkinsLoading={checkinsLoading}
+          checkinsError={checkinsError}
+          onChangeName={setActivityName}
+          onChangeMinutes={setMinutes}
+          onSave={() => void saveWorkout()}
+        /> : null}
+        {screen === 'recovery' ? <Recovery programs={recoveryPrograms} loading={loading} error={error} onRetry={() => void load()} onOpen={openProgram} /> : null}
+        <View style={styles.footer}><Text style={styles.footerMark}>F.</Text><Text style={styles.footerText}>NDËRTO FUQINË. MBRO LËVIZJEN.</Text></View>
+      </ScrollView>
+      <SafeAreaView style={styles.navSafe} edges={['bottom']}>
+        <View style={styles.nav}>
+          <NavButton label="Ballina" icon="home-outline" activeIcon="home" active={screen === 'home'} onPress={() => setScreen('home')} />
+          <NavButton label="Ushtrimet" icon="barbell-outline" activeIcon="barbell" active={screen === 'workout'} onPress={() => setScreen('workout')} />
+          <NavButton label="Progresi" icon="stats-chart-outline" activeIcon="stats-chart" active={screen === 'progress'} onPress={() => setScreen('progress')} />
+          <NavButton label="Rikuperim" icon="heart-outline" activeIcon="heart" active={screen === 'recovery'} onPress={() => setScreen('recovery')} />
+        </View>
+      </SafeAreaView>
+    </>}
   </SafeAreaView>;
 }
 
@@ -245,13 +413,16 @@ function Recovery({ programs, loading, error, onRetry, onOpen }: { programs: Pro
   </View>;
 }
 
-function Progress({ program, activityName, minutes, saving, error, message, onChangeName, onChangeMinutes, onSave }: {
+function Progress({ program, activityName, minutes, saving, error, message, checkins, checkinsLoading, checkinsError, onChangeName, onChangeMinutes, onSave }: {
   program: Program | null;
   activityName: string;
   minutes: string;
   saving: boolean;
   error: string;
   message: string;
+  checkins: WorkoutCheckin[];
+  checkinsLoading: boolean;
+  checkinsError: string;
   onChangeName: (value: string) => void;
   onChangeMinutes: (value: string) => void;
   onSave: () => void;
@@ -260,7 +431,7 @@ function Progress({ program, activityName, minutes, saving, error, message, onCh
     <View style={styles.hero}>
       <Text style={styles.kicker}>NDJEKJA E PROGRESIT</Text>
       <Text style={styles.headline}>{program ? program.title : 'Regjistro një stërvitje'}</Text>
-      <Text style={styles.subhead}>Ruaj një check-in nga telefoni. Rreshti shfaqet te workout_checkins.</Text>
+      <Text style={styles.subhead}>Ruaj një check-in nga telefoni. Të dhënat shfaqen vetëm në këtë llogari.</Text>
     </View>
     {program ? <View style={styles.metrics}>
       <Metric label="Fokusi" value={focusLabel(program.focus)} />
@@ -279,9 +450,21 @@ function Progress({ program, activityName, minutes, saving, error, message, onCh
       </Pressable>
     </View>
     {message ? <View style={styles.entrySuccess}><Text style={styles.entrySuccessText}>{message}</Text></View> : null}
+    <View style={styles.history}>
+      <Text style={styles.entryTitle}>Stërvitjet e mia</Text>
+      {checkinsLoading ? <View style={styles.historyState}><ActivityIndicator color="#739e4c" /><Text style={styles.stateText}>Po ngarkohen check-in-et…</Text></View> : null}
+      {!checkinsLoading && checkinsError ? <Text style={styles.entryError}>Historia nuk u ngarkua: {checkinsError}</Text> : null}
+      {!checkinsLoading && !checkinsError && checkins.length === 0 ? <Text style={styles.description}>Ende nuk ke ruajtur check-in në këtë llogari.</Text> : null}
+      {!checkinsLoading && !checkinsError ? checkins.map((checkin) => <View key={checkin.id} style={styles.historyCard}>
+        <View style={styles.historyRow}>
+          <Text style={styles.historyName}>{checkin.activity_name}</Text>
+          <Text style={styles.historyMinutes}>{checkin.minutes} min</Text>
+        </View>
+        <Text style={styles.description}>{focusLabel(checkin.focus)} · {new Date(checkin.created_at).toLocaleDateString()}</Text>
+      </View>) : null}
+    </View>
   </View>;
 }
-
 function ProgramList({ programs, loading, error, empty, onRetry, onOpen }: { programs: Program[]; loading: boolean; error: string; empty: string; onRetry: () => void; onOpen: (program: Program) => void }) {
   if (loading) return <View style={styles.state}><ActivityIndicator color="#739e4c" /><Text style={styles.stateText}>Po ngarkohen programet…</Text></View>;
   if (error) return <View style={styles.state}><Text style={styles.stateTitle}>Nuk u lidhëm dot</Text><Text style={styles.stateText}>{error}</Text><Pressable style={styles.retry} onPress={onRetry}><Text style={styles.retryText}>Provo përsëri ↗</Text></Pressable></View>;
@@ -324,7 +507,10 @@ const styles = StyleSheet.create({
   wordmark: { fontSize: 18, fontWeight: '900', color: '#171914', letterSpacing: -0.8 },
   accent: { color: '#9ee768' },
   status: { fontSize: 9, fontWeight: '800', letterSpacing: 0.8, color: '#7b8076' },
-  hero: { backgroundColor: '#191c17', borderRadius: 22, padding: 22, paddingTop: 24 },
+  accountActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  signOutText: { color: '#52763b', fontSize: 11, fontWeight: '800', paddingVertical: 6, paddingHorizontal: 4 },
+  accountEmail: { color: '#7b8076', fontSize: 8, fontWeight: '700', letterSpacing: 0.2, textAlign: 'right', flexShrink: 1, maxWidth: 155 },
+  authLoading: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10 },  hero: { backgroundColor: '#191c17', borderRadius: 22, padding: 22, paddingTop: 24 },
   kicker: { fontSize: 9, fontWeight: '800', letterSpacing: 1.7, color: '#a6f36b', marginBottom: 14 },
   headline: { color: '#f7f8f4', fontSize: 31, fontWeight: '800', letterSpacing: -1.1, lineHeight: 36 },
   subhead: { color: '#a7aca2', fontSize: 13, lineHeight: 20, marginTop: 15 },
@@ -365,6 +551,12 @@ const styles = StyleSheet.create({
   saveEntryButtonText: { fontSize: 12, fontWeight: '800', color: '#a6f36b' },
   entrySuccess: { backgroundColor: '#e7f4dc', borderRadius: 12, padding: 13, marginTop: 13 },
   entrySuccessText: { fontSize: 11, fontWeight: '700', lineHeight: 16, color: '#355629', textAlign: 'center' },
+  history: { gap: 10, marginTop: 22 },
+  historyState: { backgroundColor: '#fff', borderRadius: 14, padding: 16, alignItems: 'center', gap: 8 },
+  historyCard: { backgroundColor: '#fff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#e9ebe5', gap: 7 },
+  historyRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  historyName: { color: '#1d201a', fontSize: 14, fontWeight: '800', flex: 1 },
+  historyMinutes: { color: '#52763b', fontSize: 12, fontWeight: '800' },
   footer: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 30, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#e1e4dc' },
   footerMark: { fontSize: 18, fontWeight: '900', color: '#779f51' },
   footerText: { fontSize: 9, fontWeight: '800', letterSpacing: 1, color: '#92978f' },
