@@ -57,3 +57,9 @@ Sigurohu që politikat RLS të lejojnë SELECT në workout_programs për rolin e
 1. Hape app-in në Expo Go, shko te Progresi, ruaj një check-in dhe konfirmo mesazhin e suksesit.
 2. Rifresko workout_checkins në Supabase dhe konfirmo rreshtin e ri. Bëj screenshot në telefon ku shihet app-i pas ruajtjes; ruaje veçmas për dorëzim.
 3. Bëj check-off-in në klasë duke treguar rreshtin e krijuar nga telefoni dhe duke shpjeguar kolonën minutes.
+
+### Përmirësimet e ndërfaqes · 16.12.2026
+
+- Header-i mbahet poshtë Android status bar-it përmes SafeAreaProvider dhe SafeAreaView nga react-native-safe-area-context.
+- Navigimi poshtë përdor inset-in e sigurt dhe ikona Ionicons me gjendje aktive/pasive për Ballina, Ushtrimet, Progresi dhe Rikuperim.
+- TypeScript kontrolli përfundoi pa gabime. Pamja përfundimtare duhet kontrolluar në Expo Go në telefon Android.

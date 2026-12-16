@@ -1,9 +1,12 @@
 import 'react-native-url-polyfill/auto';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useState, type ComponentProps } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import { createClient } from '@supabase/supabase-js';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@react-native-vector-icons/ionicons';
 
 type Screen = 'home' | 'workout' | 'progress' | 'recovery';
+type NavIconName = ComponentProps<typeof Ionicons>['name'];
 
 type Program = {
   id: number;
@@ -49,6 +52,10 @@ const focusLabel = (focus: string) => FOCUS_LABEL[focus] ?? focus;
 const levelLabel = (level: string) => LEVEL_LABEL[level] ?? level;
 
 export default function App() {
+  return <SafeAreaProvider><AppContent /></SafeAreaProvider>;
+}
+
+function AppContent() {
   const [screen, setScreen] = useState<Screen>('home');
   const [goalId, setGoalId] = useState(GOALS[0].id);
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -142,14 +149,13 @@ export default function App() {
     }
   };
 
-  return <SafeAreaView style={styles.safe}>
+  return <SafeAreaView style={styles.safe} edges={['top']}>
     <StatusBar barStyle="dark-content" />
+    <View style={styles.topline}>
+      <Text style={styles.wordmark}>FIT<Text style={styles.accent}>FAST</Text></Text>
+      <Text style={styles.status}>●  GATI PËR LËVIZJE</Text>
+    </View>
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor="#a6f36b" />}>
-      <View style={styles.topline}>
-        <Text style={styles.wordmark}>FIT<Text style={styles.accent}>FAST</Text></Text>
-        <Text style={styles.status}>●  GATI PËR LËVIZJE</Text>
-      </View>
-
       {screen === 'home' ? <Home goal={goal} goals={GOALS} programs={programs} onChoose={chooseGoal} /> : null}
       {screen === 'workout' ? <Workout goal={goal} programs={matching} loading={loading} error={error} onRetry={() => void load()} onOpen={openProgram} /> : null}
       {screen === 'progress' ? <Progress
@@ -164,15 +170,16 @@ export default function App() {
         onSave={() => void saveWorkout()}
       /> : null}
       {screen === 'recovery' ? <Recovery programs={recoveryPrograms} loading={loading} error={error} onRetry={() => void load()} onOpen={openProgram} /> : null}
-
       <View style={styles.footer}><Text style={styles.footerMark}>F.</Text><Text style={styles.footerText}>NDËRTO FUQINË. MBRO LËVIZJEN.</Text></View>
     </ScrollView>
-    <View style={styles.nav}>
-      <NavButton label="Ballina" active={screen === 'home'} onPress={() => setScreen('home')} />
-      <NavButton label="Ushtrimet" active={screen === 'workout'} onPress={() => setScreen('workout')} />
-      <NavButton label="Progresi" active={screen === 'progress'} onPress={() => setScreen('progress')} />
-      <NavButton label="Rikuperim" active={screen === 'recovery'} onPress={() => setScreen('recovery')} />
-    </View>
+    <SafeAreaView style={styles.navSafe} edges={['bottom']}>
+      <View style={styles.nav}>
+        <NavButton label="Ballina" icon="home-outline" activeIcon="home" active={screen === 'home'} onPress={() => setScreen('home')} />
+        <NavButton label="Ushtrimet" icon="barbell-outline" activeIcon="barbell" active={screen === 'workout'} onPress={() => setScreen('workout')} />
+        <NavButton label="Progresi" icon="stats-chart-outline" activeIcon="stats-chart" active={screen === 'progress'} onPress={() => setScreen('progress')} />
+        <NavButton label="Rikuperim" icon="heart-outline" activeIcon="heart" active={screen === 'recovery'} onPress={() => setScreen('recovery')} />
+      </View>
+    </SafeAreaView>
   </SafeAreaView>;
 }
 
@@ -303,17 +310,17 @@ function Metric({ label, value }: { label: string; value: string }) {
   return <View style={styles.metric}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.metricValue}>{value}</Text></View>;
 }
 
-function NavButton({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} style={styles.navButton} onPress={onPress}>
-    <View style={[styles.navDot, active && styles.navDotActive]} />
+function NavButton({ label, icon, activeIcon, active, onPress }: { label: string; icon: NavIconName; activeIcon: NavIconName; active: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }} style={styles.navButton} onPress={onPress}>
+    <View style={[styles.navIndicator, active && styles.navIndicatorActive]} />
+    <Ionicons name={active ? activeIcon : icon} size={20} color={active ? '#355629' : '#8b9285'} />
     <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.navText, active && styles.navTextActive]}>{label}</Text>
   </Pressable>;
 }
-
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#f5f6f2' },
-  content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 18 },
-  topline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 },
+  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 18 },
+  topline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: 20, marginTop: 8, marginBottom: 14 },
   wordmark: { fontSize: 18, fontWeight: '900', color: '#171914', letterSpacing: -0.8 },
   accent: { color: '#9ee768' },
   status: { fontSize: 9, fontWeight: '800', letterSpacing: 0.8, color: '#7b8076' },
@@ -361,10 +368,11 @@ const styles = StyleSheet.create({
   footer: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 30, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#e1e4dc' },
   footerMark: { fontSize: 18, fontWeight: '900', color: '#779f51' },
   footerText: { fontSize: 9, fontWeight: '800', letterSpacing: 1, color: '#92978f' },
-  nav: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#e1e4dc', backgroundColor: '#fff', paddingHorizontal: 5, paddingTop: 8, paddingBottom: Platform.OS === 'android' ? 14 : 8 },
-  navButton: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 5 },
-  navDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: 'transparent' },
-  navDotActive: { width: 16, backgroundColor: '#8ac65a' },
+  navSafe: { backgroundColor: '#fff' },
+  nav: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#e1e4dc', backgroundColor: '#fff', paddingHorizontal: 5, paddingTop: 7, paddingBottom: 6 },
+  navButton: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 6, minHeight: 58 },
+  navIndicator: { width: 16, height: 3, borderRadius: 2, backgroundColor: 'transparent', marginBottom: 1 },
+  navIndicatorActive: { backgroundColor: '#8ac65a' },
   navText: { fontSize: 9, fontWeight: '700', letterSpacing: -0.2, color: '#8b9285' },
   navTextActive: { color: '#355629' },
 });
